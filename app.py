@@ -18,6 +18,13 @@ from infinity_ai.hardware.em_driver import CalibratedEMDriver
 from infinity_ai.hardware.sensors import SensorConfig, SensorInterface, scan_hardware_devices
 from infinity_ai.telemetry.metrics import compute_coherence, compute_drift
 from infinity_ai.telemetry.logger import TelemetryLogger
+from browser_capture import (
+    WEBRTC_AVAILABLE,
+    WEBRTC_ERROR,
+    decode_camera_bytes,
+    parse_wav_bytes,
+    start_browser_webrtc,
+)
 from orb_engine import (
     CosmicLibrary,
     InfinityAISafety,
@@ -566,8 +573,17 @@ def main():
         )
 
         st.divider()
-        mode_choice = st.radio("Sensor Mode", ["Simulation Mode", "Hardware Mode (Mic & Cam)"])
-        st.session_state.run_mode = "simulation" if mode_choice.startswith("Simulation") else "hardware"
+        mode_choice = st.radio(
+            "Sensor Mode",
+            ["Simulation Mode", "Browser Mode (Cloud-Ready)", "Hardware Mode (Mic & Cam)"],
+        )
+        if mode_choice.startswith("Simulation"):
+            st.session_state.run_mode = "simulation"
+        elif mode_choice.startswith("Browser"):
+            st.session_state.run_mode = "browser"
+        else:
+            st.session_state.run_mode = "hardware"
+
         if st.session_state.run_mode == "hardware":
             st.checkbox("🎙️ Allow Microphone", key="perm_mic")
             st.checkbox("📷 Allow Camera", key="perm_camera")
@@ -575,8 +591,8 @@ def main():
             st.session_state.perm_mic = False
             st.session_state.perm_camera = False
 
-        mic_sim = st.session_state.run_mode == "simulation" or not st.session_state.perm_mic
-        cam_sim = st.session_state.run_mode == "simulation" or not st.session_state.perm_camera
+        mic_sim = st.session_state.run_mode != "hardware" or not st.session_state.perm_mic
+        cam_sim = st.session_state.run_mode != "hardware" or not st.session_state.perm_camera
 
         hw = get_scanned_devices()
         audio_list = [a for a in hw.get("audio", []) if not a.startswith("Error:")] or ["0: Default Mic"]
@@ -704,6 +720,67 @@ def main():
         eng_state, st.session_state.engine.tick_count,
         st.session_state.safety_status, latest, st.session_state.db.size(),
     )
+
+    # Browser Capture / Live WebRTC Panel (works on Streamlit Cloud & local browsers)
+    if st.session_state.run_mode == "browser":
+        with st.container(border=True):
+            st.markdown("**🌐 Browser Audio & Camera Capture** *(Cloud-Ready — asks your browser directly)*")
+            bt1, bt2 = st.tabs(["🎙️📷 Browser Capture (Built-in)", "📡 Live WebRTC Stream"])
+            with bt1:
+                bc1, bc2 = st.columns(2)
+                with bc1:
+                    b_audio = st.audio_input("Record from browser microphone", key="qo_browser_audio")
+                with bc2:
+                    b_cam = st.camera_input("Capture from browser camera", key="qo_browser_cam")
+
+                if st.button("▶ Run Tick with Browser Capture", type="primary", width="stretch"):
+                    b_rms, b_freq, b_bright = 0.0, 0.0, 0.0
+                    b_frame = None
+                    if b_audio is not None:
+                        try:
+                            b_samples, b_sr = parse_wav_bytes(b_audio.getvalue())
+                            if b_samples.size > 0:
+                                b_rms = float(np.sqrt(np.mean(b_samples.astype(np.float64) ** 2)))
+                                freqs = np.fft.rfftfreq(b_samples.size, 1.0 / b_sr)
+                                mags = np.abs(np.fft.rfft(b_samples))
+                                if mags.size > 1:
+                                    b_freq = float(freqs[int(np.argmax(mags[1:])) + 1])
+                                st.session_state.mic_status = "BROWSER"
+                        except Exception as exc:
+                            st.error(f"Browser audio decode error: {exc}")
+                    if b_cam is not None:
+                        b_frame, b_bright = decode_camera_bytes(b_cam.getvalue())
+                        if b_frame is not None:
+                            st.session_state.last_frame = b_frame
+                            st.session_state.cam_status = "BROWSER"
+                    st.session_state.sensor_context = {
+                        "mic_freq_hz": b_freq,
+                        "mic_rms": b_rms,
+                        "brightness": b_bright,
+                        "motion_level": 0.0,
+                    }
+                    run_batch(
+                        safety, sensor_cfg, 1, int(seed), float(target_current), float(sim_temp_c),
+                        human_override, wav_duration_s=float(wav_duration_s), auto_wav_duration=auto_wav_duration,
+                    )
+                    if b_audio is not None:
+                        st.session_state.mic_status = "BROWSER"
+                    if b_cam is not None:
+                        st.session_state.cam_status = "BROWSER"
+                        if b_frame is not None:
+                            st.session_state.last_frame = b_frame
+                    st.rerun()
+            with bt2:
+                st.caption("Continuous real-time browser audio + video streaming via `streamlit-webrtc`.")
+                if WEBRTC_AVAILABLE:
+                    start_browser_webrtc(key="qo-live-webrtc")
+                else:
+                    st.info(
+                        "WebRTC streaming requires `streamlit-webrtc` and `av`. "
+                        "Install locally with `pip install streamlit-webrtc av` "
+                        "(already added to `requirements.txt` for Streamlit Cloud)."
+                    )
+                    st.caption(f"Current status: `{WEBRTC_ERROR}`")
 
     # Quick Action Bar
     a1, a2, a3, a4 = st.columns(4)

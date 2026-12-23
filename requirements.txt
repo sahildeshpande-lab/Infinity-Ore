@@ -9,3 +9,5 @@ opencv-python-headless
 pyserial
 openpyxl
 fastapi
+streamlit-webrtc>=0.47
+av>=12.0
