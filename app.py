@@ -18,6 +18,13 @@ from infinity_ai.hardware.em_driver import CalibratedEMDriver
 from infinity_ai.hardware.sensors import SensorConfig, SensorInterface, scan_hardware_devices
 from infinity_ai.telemetry.metrics import compute_coherence, compute_drift
 from infinity_ai.telemetry.logger import TelemetryLogger
+from orb_engine import (
+    CosmicLibrary,
+    InfinityAISafety,
+    Pattern as OrbPattern,
+    SafetyEnvelope as OrbSafetyEnvelope,
+    TransducerBridge,
+)
 
 st.set_page_config(page_title="Infinity a.i. — Quantum Orb", layout="wide")
 
@@ -209,6 +216,10 @@ def init_state():
         "scanned_hw": None,
         "last_temp_c": 25.0,
         "last_current_a": 0.50,
+        "last_orb_class": "IDLE",
+        "last_orb_resonance": 0.0,
+        "last_wav_bytes": None,
+        "last_wav_info": None,
     }
     for k, v in defaults.items():
         if k not in st.session_state:
@@ -222,6 +233,12 @@ def init_state():
         st.session_state.engine.state = State.RUNNING
     if "sensors" not in st.session_state:
         st.session_state.sensors = SensorInterface(simulated=True)
+    if "cosmic_lib" not in st.session_state:
+        st.session_state.cosmic_lib = CosmicLibrary()
+    if "orb_safety" not in st.session_state:
+        st.session_state.orb_safety = InfinityAISafety()
+    if "orb_bridge" not in st.session_state:
+        st.session_state.orb_bridge = TransducerBridge()
 
 
 def release_devices():
@@ -262,6 +279,8 @@ def execute_single_tick(
     sensors: SensorInterface,
     target_current: float,
     sim_temp_c: float,
+    wav_duration_s: float = 3.0,
+    auto_wav_duration: bool = True,
 ) -> bool:
     engine: Engine = st.session_state.engine
     db: CartesianDB = st.session_state.db
@@ -371,6 +390,64 @@ def execute_single_tick(
     }
 
     energy_j = math_engine.estimate_energy_j(best)
+
+    # Feed real/live sensor readings into orb_engine (CosmicLibrary + 3-Class Safety + WAV Bridge)
+    cosmic_lib: CosmicLibrary = st.session_state.cosmic_lib
+    orb_safety: InfinityAISafety = st.session_state.orb_safety
+    orb_bridge: TransducerBridge = st.session_state.orb_bridge
+    orb_pat = OrbPattern(
+        x=float(brightness),
+        y=float(motion_level),
+        z=float(rms_val),
+        planck_N=4,
+        energy_J=max(1e-6, float(energy_j)),
+        mass_kg=1.0,
+        speed_kmh=float(best.freq_hz),
+        alpha_deg=float(mic_freq % 360.0),
+        beta_deg=0.0,
+        coherence=float(coherence),
+        drift=float(drift),
+    )
+    cosmic_lib._store[orb_pat.key()] = orb_pat
+    extrapolated = cosmic_lib.scan_entanglement_index(orb_pat, samples=20)
+    orb_res = cosmic_lib._resonance(orb_pat, extrapolated)
+    orb_cls = orb_safety.classify(orb_pat, float(best.freq_hz))
+    st.session_state.last_orb_class = orb_cls
+    st.session_state.last_orb_resonance = round(orb_res, 4)
+
+    if orb_cls == "SAFE":
+        if auto_wav_duration:
+            coh_clamped = max(0.0, min(1.0, float(coherence)))
+            effective_wav_dur = round(max(0.5, min(10.0, float(wav_duration_s) * (0.6 + 0.4 * coh_clamped))), 2)
+        else:
+            effective_wav_dur = round(max(0.5, min(10.0, float(wav_duration_s))), 2)
+        wav_path, wav_samples = orb_bridge.synthesize_wav(
+            orb_pat,
+            float(best.freq_hz),
+            filename="transducer_output.wav",
+            duration_s=effective_wav_dur,
+            mic_freq_hz=float(mic_freq),
+            camera_motion=float(motion_level),
+            brightness=float(brightness),
+            mic_rms=float(rms_val),
+        )
+        with open(wav_path, "rb") as wf_bin:
+            st.session_state.last_wav_bytes = wf_bin.read()
+        wav_rms = float(np.sqrt(np.mean((np.array(wav_samples, dtype=np.float64) / 32767.0) ** 2)))
+        eff_step_hz = round(12.5 + max(0.0, min(1.0, float(motion_level) * 4.0)) * 60.0, 1)
+        st.session_state.last_wav_info = {
+            "freq_hz": round(float(best.freq_hz), 1),
+            "mic_freq_hz": round(float(mic_freq), 1),
+            "step_hz": eff_step_hz,
+            "sr": OrbSafetyEnvelope.sample_rate_hz,
+            "duration_s": effective_wav_dur,
+            "rms": round(wav_rms, 4),
+            "samples": len(wav_samples),
+        }
+    else:
+        st.session_state.last_wav_bytes = None
+        st.session_state.last_wav_info = None
+
     db.insert(CartesianRecord(
         N=4, x=brightness, y=motion_level, z=rms_val, P=1.0,
         J=energy_j, K=1.0, S=best.freq_hz, alpha_deg=0.0, beta_deg=0.0,
@@ -394,6 +471,8 @@ def execute_single_tick(
         "brightness": round(brightness, 3),
         "coherence": round(coherence, 4),
         "drift": round(drift, 4),
+        "orb_class": orb_cls,
+        "cosmic_res": round(orb_res, 4),
         "orb_met": coherence >= 0.7 and drift < 0.05,
     }
     st.session_state.history.append(row)
@@ -416,6 +495,8 @@ def run_batch(
     target_current: float,
     sim_temp_c: float,
     human_override: bool,
+    wav_duration_s: float = 3.0,
+    auto_wav_duration: bool = True,
 ):
     math_engine = MathematicalEngine()
     infinity_ai = InfinityAI(math_engine, SafetyCheck())
@@ -429,6 +510,7 @@ def run_batch(
         ok = execute_single_tick(
             safety, sensor_cfg, genesis, math_engine, infinity_ai,
             driver, st.session_state.sensors, target_current, sim_temp_c,
+            wav_duration_s=wav_duration_s, auto_wav_duration=auto_wav_duration,
         )
         if not ok:
             break
@@ -525,6 +607,8 @@ def main():
             seed = st.number_input("Genesis Seed", value=42, step=1)
             target_current = st.slider("Sim Current (A)", 0.0, 2.0, 0.5, 0.1)
             sim_temp_c = st.slider("Sim Temp (°C)", 20.0, 75.0, 25.0, 1.0)
+            wav_duration_s = st.slider("WAV Duration (s)", 0.5, 10.0, 3.0, 0.5)
+            auto_wav_duration = st.checkbox("Dynamic WAV Duration (by Coherence)", value=True)
             human_override = st.checkbox("Human Override (E-Stop)", value=False)
 
         sensor_cfg = SensorConfig(
@@ -570,6 +654,7 @@ def main():
         ok = execute_single_tick(
             safety, sensor_cfg, genesis, math_engine, infinity_ai,
             driver, st.session_state.sensors, float(target_current), float(sim_temp_c),
+            wav_duration_s=float(wav_duration_s), auto_wav_duration=auto_wav_duration,
         )
         st.session_state.rt_ticks_remaining -= 1
         if not ok or (not continuous_rt and st.session_state.rt_ticks_remaining <= 0):
@@ -625,7 +710,10 @@ def main():
     with a1:
         if st.button("▶ Run Batch", type="primary", width="stretch"):
             st.session_state.realtime_active = False
-            run_batch(safety, sensor_cfg, int(num_ticks), int(seed), float(target_current), float(sim_temp_c), human_override)
+            run_batch(
+                safety, sensor_cfg, int(num_ticks), int(seed), float(target_current), float(sim_temp_c),
+                human_override, wav_duration_s=float(wav_duration_s), auto_wav_duration=auto_wav_duration,
+            )
             st.rerun()
     with a2:
         if not st.session_state.realtime_active:
@@ -661,6 +749,11 @@ def main():
             st.session_state.last_wave = None
             st.session_state.last_observed = None
             st.session_state.last_frame = None
+            st.session_state.cosmic_lib = CosmicLibrary()
+            st.session_state.last_orb_class = "IDLE"
+            st.session_state.last_orb_resonance = 0.0
+            st.session_state.last_wav_bytes = None
+            st.session_state.last_wav_info = None
             st.rerun()
 
     if nav in ("Dashboard", "Experiments"):
@@ -735,7 +828,10 @@ def main():
                     f"✅ Temp: `≤ {max_temp:.0f} °C`  \n"
                     f"✅ Nyquist: `< 24,000 Hz`"
                 )
-                st.caption(f"Safety Gate: **{st.session_state.safety_status}** | State: **{eng_state}** | Human Override: **{'ON' if human_override else 'OFF'}**")
+                st.caption(
+                    f"Safety Gate: **{st.session_state.safety_status}** | State: **{eng_state}** | Override: **{'ON' if human_override else 'OFF'}**  \n"
+                    f"Orb Class: **{st.session_state.last_orb_class}** | Cosmic Library: **{len(st.session_state.cosmic_lib._store)}** | Res: **{st.session_state.last_orb_resonance:.3f}**"
+                )
                 if st.button("🚨 Emergency Halt", width="stretch"):
                     st.session_state.realtime_active = False
                     release_devices()
@@ -750,6 +846,21 @@ def main():
                         st.session_state.engine.state = State.RUNNING
                     st.session_state.safety_status = "PASSED"
                     st.rerun()
+                if st.session_state.last_wav_bytes is not None:
+                    wi = st.session_state.last_wav_info or {}
+                    st.caption(
+                        f"🔊 **Transducer WAV** (`{wi.get('freq_hz', 0):.1f} Hz` • `+{wi.get('step_hz', 12.5):.1f} Hz/step` • `48 kHz` • `{wi.get('duration_s', 3.0):.2f}s` • RMS `{wi.get('rms', 0):.3f}`)"
+                    )
+                    st.audio(st.session_state.last_wav_bytes, format="audio/wav")
+                    st.download_button(
+                        "⬇ Download WAV",
+                        data=st.session_state.last_wav_bytes,
+                        file_name="transducer_output.wav",
+                        mime="audio/wav",
+                        width="stretch",
+                    )
+                else:
+                    st.caption("Transducer WAV: Run a safe tick to generate 48 kHz audio.")
 
         with st.expander('See more', expanded=False):
             import openpyxl
