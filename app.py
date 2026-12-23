@@ -733,7 +733,7 @@ def main():
                 with bc2:
                     b_cam = st.camera_input("Capture from browser camera", key="qo_browser_cam")
 
-                if st.button("▶ Run Tick with Browser Capture", type="primary", width="stretch"):
+                if st.button(f"▶ Run Batch with Browser Capture ({int(num_ticks)} Ticks)", type="primary", width="stretch"):
                     b_rms, b_freq, b_bright = 0.0, 0.0, 0.0
                     b_frame = None
                     if b_audio is not None:
@@ -760,7 +760,7 @@ def main():
                         "motion_level": 0.0,
                     }
                     run_batch(
-                        safety, sensor_cfg, 1, int(seed), float(target_current), float(sim_temp_c),
+                        safety, sensor_cfg, int(num_ticks), int(seed), float(target_current), float(sim_temp_c),
                         human_override, wav_duration_s=float(wav_duration_s), auto_wav_duration=auto_wav_duration,
                     )
                     if b_audio is not None:
