@@ -58,12 +58,15 @@ CUSTOM_CSS = """
 .kpi-val { font-size: 24px; font-weight: 800; color: #ffffff; margin-top: 2px; }
 .kpi-sub { font-size: 11px; color: #38bdf8; margin-top: 2px; }
 .pipe-outer {
+    width: 100%;
+    box-sizing: border-box;
     border: 1px solid rgba(56, 189, 248, 0.35);
     border-radius: 16px;
-    padding: 16px 14px 14px 14px;
+    padding: 14px 10px 12px 10px;
     margin: 12px 0 16px 0;
     background: rgba(9, 15, 32, 0.65);
     position: relative;
+    overflow: hidden;
 }
 .pipe-header {
     text-align: center;
@@ -81,21 +84,27 @@ CUSTOM_CSS = """
 }
 .pipe-wrap {
     display: flex;
-    align-items: center;
+    align-items: stretch;
     justify-content: space-between;
-    gap: 6px;
+    gap: 4px;
+    width: 100%;
+    box-sizing: border-box;
 }
 .pipe-arrow {
     color: #7dd3fc;
-    font-size: 16px;
+    font-size: 12px;
     font-weight: 800;
-    flex-shrink: 0;
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
 }
 .pipe-step {
-    flex: 1;
-    min-height: 215px;
-    border-radius: 14px;
-    padding: 16px 10px;
+    flex: 1 1 0;
+    min-width: 0;
+    height: 195px;
+    box-sizing: border-box;
+    border-radius: 12px;
+    padding: 12px 4px;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
@@ -103,34 +112,49 @@ CUSTOM_CSS = """
     text-align: center;
     color: #0b1120;
     font-weight: 700;
-    font-size: 13px;
+    font-size: 11px;
+    overflow: hidden;
     box-shadow: 0 6px 18px rgba(0,0,0,0.4);
 }
 .pipe-num {
     display: inline-block;
-    width: 26px; height: 26px; line-height: 26px;
+    width: 24px; height: 24px; line-height: 24px;
     border-radius: 50%;
     background: rgba(15, 23, 42, 0.88);
     color: #fff;
-    font-size: 13px;
+    font-size: 12px;
+    flex-shrink: 0;
 }
-.pipe-icon { font-size: 24px; line-height: 1.1; }
+.pipe-icon { font-size: 22px; line-height: 1.1; }
 .pipe-img {
-    width: 54px;
-    height: 54px;
-    border-radius: 10px;
+    width: 44px;
+    height: 44px;
+    border-radius: 9px;
     object-fit: cover;
+    flex-shrink: 0;
     border: 2px solid rgba(15, 23, 42, 0.75);
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
 }
-.pipe-title { font-size: 13px; line-height: 1.3; font-weight: 800; }
+.pipe-title {
+    font-size: 11px;
+    line-height: 1.2;
+    font-weight: 800;
+    word-break: break-word;
+    overflow-wrap: break-word;
+    max-width: 100%;
+}
 .pipe-badge {
     width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
     background: rgba(15, 23, 42, 0.86);
     color: #34d399;
-    border-radius: 8px;
-    padding: 4px 6px;
-    font-size: 11px;
+    border-radius: 7px;
+    padding: 3px 4px;
+    font-size: 9px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 .status-pill {
     display: inline-block;
