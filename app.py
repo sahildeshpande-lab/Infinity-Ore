@@ -1027,55 +1027,56 @@ def main():
                         drift_pct = latest.get("drift", 0.0) * 100.0
                         drift_ring = min(100, max(0, int(round(drift_pct))))
 
-                        t_left, t_right = st.columns([1.0, 1.35])
-                        with t_left:
-                            g1, g2 = st.columns(2)
-                            with g1:
-                                st.markdown(
-                                    f'<div style="text-align:center;">'
-                                    f'<div style="width:74px;height:74px;border-radius:50%;margin:0 auto;'
-                                    f'background:conic-gradient(#10b981 {coh_pct * 3.6}deg, #1e293b 0deg);'
-                                    f'display:flex;align-items:center;justify-content:center;">'
-                                    f'<div style="width:56px;height:56px;border-radius:50%;background:#091124;'
-                                    f'display:flex;align-items:center;justify-content:center;font-weight:800;font-size:14px;color:#fff;">'
-                                    f'{coh_pct}%</div></div>'
-                                    f'<div style="font-size:11px;font-weight:700;margin-top:4px;color:#e2e8f0;">Coherence</div>'
-                                    f'<div style="font-size:10px;color:#94a3b8;">(≥ 70%)</div></div>',
-                                    unsafe_allow_html=True,
-                                )
-                            with g2:
-                                st.markdown(
-                                    f'<div style="text-align:center;">'
-                                    f'<div style="width:74px;height:74px;border-radius:50%;margin:0 auto;'
-                                    f'background:conic-gradient(#3b82f6 {drift_ring * 3.6}deg, #1e293b 0deg);'
-                                    f'display:flex;align-items:center;justify-content:center;">'
-                                    f'<div style="width:56px;height:56px;border-radius:50%;background:#091124;'
-                                    f'display:flex;align-items:center;justify-content:center;font-weight:800;font-size:14px;color:#fff;">'
-                                    f'{drift_pct:.1f}%</div></div>'
-                                    f'<div style="font-size:11px;font-weight:700;margin-top:4px;color:#e2e8f0;">Drift</div>'
-                                    f'<div style="font-size:10px;color:#94a3b8;">(&lt; 5%)</div></div>',
-                                    unsafe_allow_html=True,
-                                )
-                            if orb_active:
-                                st.success("Orb Conditions Met • 2+ Ticks")
-                            else:
-                                st.warning("Orb Inactive • Coh ≥ 70% & Drift < 5%")
+                        pill_bg = "rgba(16,185,129,0.16)" if orb_active else "rgba(245,158,11,0.16)"
+                        pill_bd = "#10b981" if orb_active else "#f59e0b"
+                        pill_tx = "#6ee7b7" if orb_active else "#fcd34d"
+                        pill_msg = "Orb Conditions Met • 2+ Ticks" if orb_active else "Orb Inactive • Coh ≥ 70% & Drift < 5%"
 
-                        with t_right:
-                            fig_t, ax_t = plt.subplots(figsize=(4.8, 2.1), facecolor="#0d152a")
-                            ax_t.set_facecolor("#091124")
-                            ax_t.tick_params(colors="#94a3b8", labelsize=8)
-                            for spine in ax_t.spines.values():
-                                spine.set_color("#334155")
-                            ticks_x = [h["tick"] for h in history]
-                            ax_t.plot(ticks_x, [h["coherence"] for h in history], color="#10b981", marker="o", markersize=3, label="Coherence")
-                            ax_t.plot(ticks_x, [h["drift"] for h in history], color="#38bdf8", marker="o", markersize=3, label="Drift")
-                            ax_t.set_ylim(-0.05, 1.08)
-                            ax_t.legend(fontsize=7, facecolor="#0d152a", labelcolor="#e2e8f0")
-                            ax_t.grid(True, color="#1e293b", alpha=0.6)
-                            fig_t.tight_layout()
-                            st.pyplot(fig_t)
-                            plt.close(fig_t)
+                        st.markdown(
+                            f'<div style="display:flex;align-items:center;justify-content:space-evenly;gap:14px;flex-wrap:wrap;margin:4px 0 8px 0;">'
+                            f'  <div style="display:flex;align-items:center;gap:16px;flex-shrink:0;">'
+                            f'    <div style="text-align:center;">'
+                            f'      <div style="width:62px;height:62px;border-radius:50%;margin:0 auto;'
+                            f'        background:conic-gradient(#10b981 {coh_pct * 3.6}deg, #1e293b 0deg);'
+                            f'        display:flex;align-items:center;justify-content:center;">'
+                            f'        <div style="width:46px;height:46px;border-radius:50%;background:#091124;'
+                            f'          display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;color:#fff;">'
+                            f'          {coh_pct}%</div></div>'
+                            f'      <div style="font-size:11px;font-weight:700;margin-top:3px;color:#e2e8f0;">Coherence</div>'
+                            f'      <div style="font-size:9px;color:#94a3b8;">(≥ 70%)</div>'
+                            f'    </div>'
+                            f'    <div style="text-align:center;">'
+                            f'      <div style="width:62px;height:62px;border-radius:50%;margin:0 auto;'
+                            f'        background:conic-gradient(#3b82f6 {drift_ring * 3.6}deg, #1e293b 0deg);'
+                            f'        display:flex;align-items:center;justify-content:center;">'
+                            f'        <div style="width:46px;height:46px;border-radius:50%;background:#091124;'
+                            f'          display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;color:#fff;">'
+                            f'          {drift_pct:.1f}%</div></div>'
+                            f'      <div style="font-size:11px;font-weight:700;margin-top:3px;color:#e2e8f0;">Drift</div>'
+                            f'      <div style="font-size:9px;color:#94a3b8;">(&lt; 5%)</div>'
+                            f'    </div>'
+                            f'  </div>'
+                            f'  <div style="background:{pill_bg};border:1px solid {pill_bd};color:{pill_tx};'
+                            f'    border-radius:10px;padding:7px 14px;font-size:12px;font-weight:700;white-space:nowrap;">'
+                            f'    {pill_msg}</div>'
+                            f'</div>',
+                            unsafe_allow_html=True,
+                        )
+
+                        fig_t, ax_t = plt.subplots(figsize=(5.6, 1.55), facecolor="#0d152a")
+                        ax_t.set_facecolor("#091124")
+                        ax_t.tick_params(colors="#94a3b8", labelsize=7)
+                        for spine in ax_t.spines.values():
+                            spine.set_color("#334155")
+                        ticks_x = [h["tick"] for h in history]
+                        ax_t.plot(ticks_x, [h["coherence"] for h in history], color="#10b981", marker="o", markersize=3, linewidth=1.4, label="Coherence")
+                        ax_t.plot(ticks_x, [h["drift"] for h in history], color="#38bdf8", marker="o", markersize=3, linewidth=1.4, label="Drift")
+                        ax_t.set_ylim(-0.05, 1.08)
+                        ax_t.legend(fontsize=7, facecolor="#0d152a", labelcolor="#e2e8f0", loc="right")
+                        ax_t.grid(True, color="#1e293b", alpha=0.6)
+                        fig_t.tight_layout(pad=0.6)
+                        st.pyplot(fig_t, width="stretch")
+                        plt.close(fig_t)
                     else:
                         st.caption("Telemetry gauges & trend will appear after Tick 1.")
 
